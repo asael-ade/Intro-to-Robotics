@@ -49,7 +49,7 @@ const ik::ArmGeom ARM = { 110.0f, 104.0f, 99.0f, 168.0f };   // d1, r2, r3, d5
 // 2. WORKSPACE / TASK
 // ============================================================================
 const float BASE_X_CM      = 0.0f;  // where the base axis z0 hits the graph paper (cm)
-const float BASE_Y_CM      = -1.1f;
+const float BASE_Y_CM      = -1.0f;
 const float BASE_YAW_DEG   = 0.0f;  // angle of the robot's x0 from the paper's +x axis
 const float BASE_HEIGHT_MM = 0.0f;  // height of the frame-0 origin above the paper
                                     // (d1 must be measured from that same origin)
@@ -77,10 +77,10 @@ enum { BASE = 0, SHOULDER, ELBOW, WRIST_P, WRIST_R, GRIP };
  
 Joint J[6] = {
   // name        ch  zero  dir  lo  hi
-  { "base",      0,  84,   +1.08f,   0,  180 },   // th1 = 0  -> arm points along x0
-  { "shoulder",  1,   5,   +1.15f,   0,  180 },   // th2 = 0  -> upper arm horizontal, 90 = vertical
-  { "elbow",     2,  90,   -1.1f,   0,  180 },   // th3 = 0  -> forearm in line with upper arm
-  { "wrist",     3,  90,   -1.15f,   0,  180 },   // th4 = 0  -> gripper perpendicular to forearm
+  { "base",      0,  84,   +1.10f,   0,  180 },   // th1 = 0  -> arm points along x0
+  { "shoulder",  1,   5,   +1.07f,   0,  180 },   // th2 = 0  -> upper arm horizontal, 90 = vertical
+  { "elbow",     2,  90,   -1.05f,   0,  180 },   // th3 = 0  -> forearm in line with upper arm
+  { "wrist",     3,  90,   -1.08f,   0,  180 },   // th4 = 0  -> gripper perpendicular to forearm
   { "roll",      4,  85,   +1.1f,    0,  180 },   // th5 = 0  -> jaws in their neutral orientation
   { "gripper",   5,   90,   -1.0f,    0,  180 },
 };
@@ -240,7 +240,7 @@ void moveJoints(const float tgt[6], float vmax, float amax) {
   if (D < 0.05f) return;
   TrapClock clk; clk.start(makeTrap(D, vmax, amax));
   while (clk.next())
-    for (uint8_t j = 0; j < 6; j++) writeServo(j, start[j] + (tgt[j] - start[j]) * clk.s);
+    for (uint8_t j = 0; j < 6; j++) writeServo(j, start[j] + (tgt[j] - start[j]) * clk.s);   Serial.print(F("Moving..."));
 }
 
 void moveSmooth(const float tgt[6]) { moveJoints(tgt, JOINT_VMAX, JOINT_AMAX); }
