@@ -14,7 +14,8 @@ THE IDEA
     is measured RELATIVE TO YOUR BODY, so turning your whole body (or walking
     around) does not swing the robot; only moving your arm does.
 
-WHAT HAPPENS TO EVERY SAMPLE (50 per second from imu_arm.ino)
+WHAT HAPPENS TO EVERY SAMPLE (50 per second by default; set by SAMPLE_MS in imu_arm.ino.
+All timing here uses the Arduino's timestamps, so any rate works)
     1. Raw numbers -> physical units (g and degrees/second).
     2. Each IMU's full 3-D orientation is updated with a MAHONY FILTER:
        the gyro rotates the estimate (fast and smooth), and the accelerometer,
@@ -41,7 +42,8 @@ Run:       python imu_teleop.py --list-ports                 (find the Arduino's
            python imu_teleop.py --port COM3 --dry-run        (read IMUs, never move the robot)
 
 Keys (click the "imu teleop" window first so it receives keypresses):
-    c = calibrate: two poses, each with a 3-second countdown, then 1.5 s still.
+    c = calibrate: two poses, each with a 5-second countdown, then 2 s still
+        (change CAL_COUNTDOWN and CAL_HOLD to adjust).
           pose 1: stand upright, let your arm HANG STRAIGHT DOWN, elbow straight
           pose 2: same, but arm STRAIGHT OUT IN FRONT, level with the floor
                   (like pointing at something across the room)
@@ -88,7 +90,7 @@ LIMITS = ((10, 170),   # waist
 # Then:  servo angle = servo_at_ref + dir * gain * (your angle - your angle at reference)
 ROBOT = {
     "waist":    dict(human_ref=0,  servo_at_ref=90, dir=+1, gain=1.0),
-    "shoulder": dict(human_ref=90, servo_at_ref=90, dir=+1, gain=1.0),
+    "shoulder": dict(human_ref=90, servo_at_ref=90, dir=-1, gain=1.0),
     "elbow":    dict(human_ref=90, servo_at_ref=90, dir=+1, gain=1.0),
 }
 
@@ -103,7 +105,8 @@ NEAR_VERTICAL_DEG = 25
 WAIST_MAX_AZIMUTH = 120
 
 # Responsiveness. A prosthetic should feel immediate, so these are fairly brisk.
-SMOOTHING = 0.5     # 0..1 per sample: how far toward the target to go (lower = smoother, laggier)
+SMOOTHING_TIME = 0.03  # seconds for the robot to close most of the gap to your arm
+                        # (bigger = smoother but laggier). Works at any sample rate.
 MAX_SPEED = 180.0   # fastest any joint may move, degrees per second
 DEADBAND = 1.0      # ignore changes smaller than this (stops servo buzz)
 
@@ -114,13 +117,15 @@ KP = 1.0
 # Gyro offset refinement: while an IMU turns slower than STILL_DPS, nudge its
 # stored offset toward what it reads (that reading IS the offset when still).
 STILL_DPS = 1.5
-BIAS_RATE = 0.005
+BIAS_TIME = 4.0        # seconds of stillness for the offset to mostly update
 
-# Calibration: the two poses, and their timing (in samples, 50 per second).
+# Calibration: the two poses, and their timing in SECONDS. Timing uses the
+# Arduino's own clock, so it's the same whatever SAMPLE_MS is in the sketch.
 CAL_POSES = ("pose 1: arm HANGING STRAIGHT DOWN, elbow straight",
              "pose 2: arm STRAIGHT OUT IN FRONT, level")
-CAL_DELAY = 150        # 3 s to get into each pose
-CAL_SAMPLES = 75       # 1.5 s of holding still
+CAL_COUNTDOWN = 5.0    # seconds to get into each pose
+CAL_HOLD = 2.0         # seconds of holding still in each pose
+CAL_MIN_SAMPLES = 20   # fewer samples than this in a hold = data was missing, retry
 CAL_MAX_WOBBLE = 6.0   # deg/s; more gyro wobble than this = "you moved"
 
 # Must match the ranges set in imu_arm.ino (accel +/-4 g, gyro +/-500 deg/s).
@@ -215,7 +220,7 @@ class IMU:
 
         # Keep refining the gyro offset while the IMU is (nearly) still.
         if np.linalg.norm(gyro) < STILL_DPS and abs(g_total - 1.0) < 0.05:
-            self.bias += BIAS_RATE * gyro
+            self.bias += min(1.0, dt / BIAS_TIME) * gyro
 
         w = np.radians(gyro)
         # Gravity correction - only when the accelerometer reads about 1 g.
@@ -354,12 +359,15 @@ def robot_targets(body):
 def step_toward(current, targets, dt):
     """Move each joint a smoothed, speed-limited step from current toward target."""
     max_step = MAX_SPEED * dt
+    # Fraction of the gap to close this sample. Computed from the time step,
+    # so the robot responds equally fast at 20 or 100 samples per second.
+    fraction = 1.0 - math.exp(-dt / SMOOTHING_TIME)
     out = []
     for c, t in zip(current, targets):
         if t is None:
             out.append(c)
             continue
-        step = SMOOTHING * (t - c)                  # low-pass: go part of the way
+        step = fraction * (t - c)                   # low-pass: go part of the way
         out.append(c + clamp(step, -max_step, max_step))
     return out
 
@@ -367,7 +375,9 @@ def step_toward(current, targets, dt):
 class Link:
     """
     The USB serial connection to the Arduino.
-    Receives "I,<ms>,<18 numbers>" lines, sends "waist,shoulder,elbow" lines.
+    Receives "I,<ms>,<18 numbers>" lines (IMU data) and "P,<3 angles>" lines
+    (the pose the servos hold after the Arduino starts or restarts).
+    Sends "waist,shoulder,elbow" lines.
     """
 
     def __init__(self, port, baud):
@@ -376,10 +386,15 @@ class Link:
         self.ser = serial.Serial(port, baud, timeout=0)
         time.sleep(2.0)            # opening the port resets the Arduino; let it boot
         self.buf = b""
-        self.last_sent = None
+        # After power-up the Arduino holds the home pose; its "P" line corrects this.
+        self.last_sent = [int(h) for h in HOME]
 
     def read_samples(self):
-        """Return every complete IMU sample received since the last call."""
+        """
+        Return everything received since the last call, in order:
+            (t_ms, [6 numbers per IMU])   an IMU sample
+            (None, [w, s, e])             the Arduino (re)started, holding these angles
+        """
         self.buf += self.ser.read(self.ser.in_waiting or 1)
         *lines, self.buf = self.buf.split(b"\n")   # last piece may be half a line
         if len(self.buf) > 1000:                    # garbage with no newline: drop it
@@ -389,6 +404,13 @@ class Link:
             line = raw.decode(errors="ignore").strip()
             if line.startswith("#"):                # status message from the Arduino
                 print("Arduino:", line[1:].strip())
+            elif line.startswith("P,"):             # Arduino (re)started: its servo pose
+                try:
+                    pose = [int(p) for p in line.split(",")[1:]]
+                except ValueError:
+                    continue
+                if len(pose) == len(HOME):
+                    samples.append((None, pose))
             elif line.startswith("I,"):
                 parts = line.split(",")
                 if len(parts) != 2 + 6 * NUM_IMUS:  # incomplete or corrupted line
@@ -493,31 +515,59 @@ def main():
         print("Dry run: the robot will not move.")
     calibrated = False
     cal_step = None               # 0 or 1 = which calibration pose, None = not calibrating
-    cal_count = 0                 # samples since this pose's countdown started
+    cal_time = 0.0                # seconds since this pose's countdown started
     cal_data = ([], [])           # raw samples from pose 1 and pose 2
     message = "press c to calibrate"
     t_prev_ms = None
+    normal_dt = 0.02              # most recent normal time step between samples
     last_data = time.time()
+    arduino_starts = 0            # how many "P" (start-up) lines we've seen
 
     cv2.namedWindow(WIN)
     try:
         while True:
             # ---- 1-4. Process every IMU sample that has arrived ----
             for t_ms, raw in link.read_samples():
+                gap = time.time() - last_data
                 last_data = time.time()
-                # Time step from the Arduino's own clock (more exact than the PC's).
-                dt = 0.02 if t_prev_ms is None else (t_ms - t_prev_ms) / 1000.0
-                if not 0.0 < dt < 0.2:                  # first sample or a gap: assume 50 Hz
-                    dt = 0.02
+                if gap > 0.25 and calibrated:
+                    # Any arm turning during the gap was missed. Up/down and the
+                    # elbow correct themselves from gravity; left/right can't.
+                    message = f"data gap of {gap:.1f} s - if left/right is now off, press c"
+                    print(message)
+                if t_ms is None:
+                    # The Arduino just started (or restarted after a freeze) and
+                    # reports the angles its servos are holding. Continue from
+                    # there, so the arm never jumps.
+                    cmd = [float(a) for a in raw]
+                    link.last_sent = list(raw)
+                    t_prev_ms = None                    # its clock restarted from 0
+                    arduino_starts += 1
+                    if arduino_starts > 1:
+                        message = (f"Arduino restarted at {time.strftime('%H:%M:%S')} - "
+                                   f"if left/right is now off, press c")
+                        print(message)
+                    continue
+                # Time step from the Arduino's own clock (more exact than the PC's),
+                # so everything below works at whatever rate the Arduino sends.
+                dt = None if t_prev_ms is None else (t_ms - t_prev_ms) / 1000.0
+                if dt is not None and 0.0 < dt < 0.5:
+                    normal_dt = dt
+                else:                                   # first sample, a gap, or a reset
+                    dt = normal_dt
                 t_prev_ms = t_ms
 
                 if cal_step is not None:                # calibrating
-                    cal_count += 1
-                    if cal_count > CAL_DELAY:           # countdown over: collect
+                    cal_time += dt
+                    if cal_time > CAL_COUNTDOWN:        # countdown over: collect
                         cal_data[cal_step].append(raw)
-                    if len(cal_data[cal_step]) >= CAL_SAMPLES:
-                        if cal_step == 0:               # pose 1 done -> pose 2
-                            cal_step, cal_count = 1, 0
+                    if cal_time >= CAL_COUNTDOWN + CAL_HOLD:
+                        if len(cal_data[cal_step]) < CAL_MIN_SAMPLES:
+                            message = "too little data during calibration - press c to try again"
+                            print(message)
+                            cal_step = None
+                        elif cal_step == 0:             # pose 1 done -> pose 2
+                            cal_step, cal_time = 1, 0.0
                         else:
                             ok, message, ref = calibrate(imus, *cal_data)
                             if ok:
@@ -547,8 +597,8 @@ def main():
             # ---- Status window ----
             cal_text = None
             if cal_step is not None:
-                if cal_count <= CAL_DELAY:
-                    secs = int((CAL_DELAY - cal_count) / 50.0 + 0.99)
+                if cal_time <= CAL_COUNTDOWN:
+                    secs = math.ceil(CAL_COUNTDOWN - cal_time)
                     cal_text = (CAL_POSES[cal_step], f"get into position ... {secs}")
                 else:
                     cal_text = (CAL_POSES[cal_step], "HOLD STILL")
@@ -561,7 +611,7 @@ def main():
                 break
             elif key == ord("c"):
                 mode = FROZEN                           # never move while calibrating
-                cal_step, cal_count, cal_data, message = 0, 0, ([], []), ""
+                cal_step, cal_time, cal_data, message = 0, 0.0, ([], []), ""
             elif key == ord("1"):
                 if calibrated:
                     mode = FOLLOW
