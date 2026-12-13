@@ -53,11 +53,19 @@ The Arduino only does input/output: it reads the IMUs, streams their raw reading
 ## Repository structure
 
 ```
-.
-├── imu_arm/
-│   └── imu_arm.ino     # Arduino sketch: reads the IMUs, drives the servos
-├── imu_teleop.py       # Python program: filtering, calibration, arm -> robot mapping
-└── README.md
+Directory structure:
+└── asael-ade-intro-to-robotics/
+    ├── Final Project/
+    │   ├── imu_teleop.py
+    │   └── imu_arm/
+    │       └── imu_arm.ino
+    ├── RobotDemo3/
+    │   ├── ik.h
+    │   └── RobotDemo3.ino
+    └── RobotDemo4/
+        ├── blob_tracker.py
+        └── arm_servo_pca9685/
+            └── arm_servo_pca9685.ino
 ```
 
 The Arduino IDE requires the sketch to live in a folder with the same name (`imu_arm/imu_arm.ino`).
