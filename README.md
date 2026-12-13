@@ -1,8 +1,10 @@
-# Prosthetic-Style IMU Control of a 3-DOF Robot Arm
+# IMU-Based Arm Motion Mimicking with a 3-DOF Robot Arm
 
 Final project for **Intro to Robotics**.
 
-A robot arm that copies the wearer's arm, joint for joint, like a prosthetic would. Three MPU-6050 IMUs worn on the upper arm, forearm and torso measure how the arm is posed. A Python program turns those readings into joint angles, and an Arduino Mega drives the robot's servos through a PCA9685 servo driver.
+A robot arm that mimics the motion of the wearer's arm. Three MPU-6050 IMUs worn on the upper arm, forearm and torso measure how the arm moves. A Python program turns those readings into joint angles, and an Arduino Mega drives the robot's servos through a PCA9685 servo driver.
+
+The original goal was prosthetic-style control, with the robot copying the wearer's arm pose exactly, joint for joint. In the final system the robot closely mimics the arm's movements, but does not reproduce the pose exactly (see [Results](#results)).
 
 | Robot joint | Follows | Measured from |
 |---|---|---|
@@ -27,6 +29,7 @@ The torso IMU is the reference, like the socket of a prosthetic: turning your wh
 - [Kinematics](#kinematics)
 - [Reliability features](#reliability-features)
 - [Troubleshooting](#troubleshooting)
+- [Results](#results)
 - [Known limitations](#known-limitations)
 
 ## How it works
@@ -278,6 +281,20 @@ Servo motors produce electrical noise that can disturb the I2C bus. The system i
 | Board restarts endlessly after uploading (never prints `# ready`) | Old bootloader on some Mega clones. Unplug and replug USB, set `USE_WATCHDOG 0`, upload again. |
 | Random symbols in the Serial Monitor | Set the Serial Monitor to 115200 baud. |
 | *Could not open port* | Another program (often the Serial Monitor) is using it. Close it. |
+
+## Results
+
+The robot closely mimicked the wearer's arm movements: swinging the arm left and right, raising and lowering it, and bending the elbow all produced the matching motion on the robot. It did not, however, copy the arm's pose exactly the way a prosthetic would.
+
+Factors that likely contribute to the difference between mimicking a motion and copying a pose exactly:
+
+- **Robot reference angles.** One-to-one copying depends on `servo_at_ref` matching the robot's real reference postures; any error there offsets that joint.
+- **Calibration accuracy.** The two calibration poses are held by a person, never perfectly, and the errors carry into every measured angle.
+- **Left/right drift.** The waist angle relies on the gyroscope and slowly drifts (see [Known limitations](#known-limitations)).
+- **Different proportions.** The robot's upper-arm and forearm lengths differ from a human arm's, so even with identical joint angles the two arms look different.
+- **Servo behavior.** Smoothing, the speed limit and the servos' own response add lag and small position errors.
+
+<!-- Add your own observations here: what worked well, measured errors, photos or videos -->
 
 ## Known limitations
 
