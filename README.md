@@ -79,7 +79,6 @@ The Arduino IDE requires the sketch to live in a folder with the same name (`imu
 | 5–6 V servo power supply, **at least 5 A** | Powers the servos only, never through the Arduino |
 | Electrolytic capacitor, 1000–2200 µF, ≥ 10 V | Across the PCA9685's V+ terminal; smooths servo current spikes |
 | Straps, tape or sleeves | To hold the IMUs firmly on the body |
-| *(optional)* TCA9548A I2C multiplexer | Alternative way to connect the three IMUs (see below) |
 
 ## Wiring
 
