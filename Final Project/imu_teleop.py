@@ -32,7 +32,8 @@ ONE HONEST LIMITATION
     slowly drifts (a few degrees per minute is typical). We fight this three
     ways: the gyro offset is measured at calibration, it keeps being refined
     whenever an IMU is still, and the torso IMU cancels out whole-body turns.
-    If the waist slowly creeps, just re-calibrate (press c).
+    If the waist slowly cre
+    eps, just re-calibrate (press c).
 
 Install:   pip install pyserial numpy opencv-python
 Run:       python imu_teleop.py --list-ports                 (find the Arduino's port)
@@ -90,7 +91,7 @@ LIMITS = ((10, 170),   # waist
 # Then:  servo angle = servo_at_ref + dir * gain * (your angle - your angle at reference)
 ROBOT = {
     "waist":    dict(human_ref=0,  servo_at_ref=90, dir=+1, gain=1.0),
-    "shoulder": dict(human_ref=90, servo_at_ref=90, dir=-1, gain=1.0),
+    "shoulder": dict(human_ref=90, servo_at_ref=45, dir=-1, gain=1.0),
     "elbow":    dict(human_ref=90, servo_at_ref=90, dir=+1, gain=1.0),
 }
 
