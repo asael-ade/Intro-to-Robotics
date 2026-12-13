@@ -14,7 +14,8 @@ The original goal was prosthetic-style control, with the robot copying the weare
 
 The torso IMU is the reference, like the socket of a prosthetic: turning your whole body does not move the robot, only moving your arm relative to your body does. The robot's wrist pitch, wrist roll and gripper are held at fixed angles.
 
-<!-- Add a photo or GIF of the robot following an arm here, e.g. ![demo](media/demo.gif) -->
+<img width="800" height="600" alt="image" src="https://github.com/user-attachments/assets/3cbab515-717c-43c1-8f0f-25fc29eb84ae" />
+
 
 ## Contents
 
@@ -97,11 +98,8 @@ All four I2C boards (three IMUs and the PCA9685) share the same two signal wires
 - On an Uno or Nano, use A4 for SDA and A5 for SCL instead of pins 20 and 21.
 - The IMUs' XDA, XCL and INT pins stay unconnected.
 - **Servo power:** connect the 5–6 V supply only to the PCA9685's **V+ screw terminal**. Do not connect the PCA9685's V+ header pin to the Arduino. Add the capacitor across the V+ terminal (longer leg / unstriped side to +).
-- **The AD0 order matters:** the sketch and the Python program assume pin 2 = upper arm, pin 3 = forearm, pin 4 = torso.
 
 **Why the AD0 wires?** An MPU-6050 can only use I2C address 0x68 or 0x69, so three of them would clash. Before reading an IMU, the Arduino sets that board's AD0 pin HIGH (moving it to 0x69) and the other two LOW (0x68), and only ever reads from 0x69.
-
-**Multiplexer alternative.** Instead of the AD0 wires, a TCA9548A can give each IMU its own bus: set `IMU_MODE 1` in the sketch, connect IMUs 0–2 to its channels 0–2, and tie the multiplexer's A0 pin to 5V (address 0x71, because the PCA9685 also answers at the default 0x70).
 
 Keep the IMU wires as short as practical and away from the servo cables. Twisting SDA and SCL each with a ground wire helps on longer runs.
 
@@ -189,7 +187,7 @@ The settings are at the top of the file.
 ```python
 ROBOT = {
     "waist":    dict(human_ref=0,  servo_at_ref=90, dir=+1, gain=1.0),
-    "shoulder": dict(human_ref=90, servo_at_ref=90, dir=+1, gain=1.0),
+    "shoulder": dict(human_ref=90, servo_at_ref=45, dir=-1, gain=1.0),
     "elbow":    dict(human_ref=90, servo_at_ref=90, dir=+1, gain=1.0),
 }
 # servo angle = servo_at_ref + dir * gain * (your angle - human_ref)
@@ -291,23 +289,8 @@ Servo motors produce electrical noise that can disturb the I2C bus. The system i
 
 The robot closely mimicked the wearer's arm movements: swinging the arm left and right, raising and lowering it, and bending the elbow all produced the matching motion on the robot. It did not, however, copy the arm's pose exactly the way a prosthetic would.
 
-Factors that likely contribute to the difference between mimicking a motion and copying a pose exactly:
-
-- **Robot reference angles.** One-to-one copying depends on `servo_at_ref` matching the robot's real reference postures; any error there offsets that joint.
-- **Calibration accuracy.** The two calibration poses are held by a person, never perfectly, and the errors carry into every measured angle.
-- **Left/right drift.** The waist angle relies on the gyroscope and slowly drifts (see [Known limitations](#known-limitations)).
-- **Different proportions.** The robot's upper-arm and forearm lengths differ from a human arm's, so even with identical joint angles the two arms look different.
-- **Servo behavior.** Smoothing, the speed limit and the servos' own response add lag and small position errors.
-
-<!-- Add your own observations here: what worked well, measured errors, photos or videos -->
-
-## Known limitations
-
-- **Left/right drift.** Without a magnetometer, the waist angle relies on the gyroscope and drifts by a few degrees per minute of use. Gyro offsets are refined whenever an IMU is still, but re-calibration is still needed occasionally.
-- **Data gaps.** Any left/right arm motion during a data gap is lost; up/down and the elbow recover from gravity.
-- **Elbow plane.** The program measures how much the elbow bends, not in which direction, and the robot's elbow only bends in the vertical plane.
-- **Untracked motion.** Upper-arm twist, forearm twist, the wrist and the fingers are not copied.
-
 ## Team
+- Asael Andrade
+- Matthew Guerrero
 
-<!-- Add team members, roles and course/semester details here -->
+This README was written with the help of Claude and reviewed by the team.
